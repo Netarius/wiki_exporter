@@ -378,6 +378,22 @@ func ProbeHTTP(ctx context.Context, target string, module config.Module, registr
 
 	httpConfig := module.HTTP
 
+	var headersFileMap map[string]map[string]string
+
+    if httpConfig.HeadersFromFile != "" {
+    data, err := os.ReadFile(httpConfig.HeadersFromFile)
+    if err != nil {
+        return fmt.Errorf("cannot read headers_from_file: %w", err)
+    }
+    var parsed struct {
+        Targets map[string]map[string]string `yaml:"targets"`
+    }
+    if err := yaml.Unmarshal(data, &parsed); err != nil {
+        return fmt.Errorf("cannot parse headers_from_file: %w", err)
+    }
+    headersFileMap = parsed.Targets
+    }
+
 	if httpConfig.FailIfBodyJsonMatchesCEL != nil || httpConfig.FailIfBodyJsonNotMatchesCEL != nil {
 		registry.MustRegister(probeFailedDueToCEL)
 	}
@@ -538,6 +554,20 @@ func ProbeHTTP(ctx context.Context, target string, module config.Module, registr
 		logger.Error("Error creating request", "err", err)
 		return
 	}
+	// Статические заголовки из модуля
+    for k, v := range httpConfig.Headers {
+    req.Header.Set(k, v)
+    }
+
+    // Динамические заголовки из файла
+    if headersFileMap != nil {
+    if h, ok := headersFileMap[target]; ok {
+        for k, v := range h {
+            req.Header.Set(k, v)
+        }
+      }
+    }
+	
 	request.Host = origHost
 
 	request = request.WithContext(ctx)
